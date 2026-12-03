@@ -1,0 +1,44 @@
+{
+  "name": "supportflow",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "concurrently -k \"npm run dev -w @supportflow/api\" \"npm run dev -w @supportflow/web\"",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "lint": "eslint .",
+    "format": "prettier --write apps .github README.md DEPLOYMENT.md render.yaml compose.yaml eslint.config.mjs package.json tsconfig.base.json",
+    "format:check": "prettier --check apps .github README.md DEPLOYMENT.md render.yaml compose.yaml eslint.config.mjs package.json tsconfig.base.json",
+    "db:generate": "npm run db:generate -w @supportflow/api",
+    "db:validate": "npm run db:validate -w @supportflow/api",
+    "db:smoke": "npm run db:smoke -w @supportflow/api",
+    "test": "npm run test --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w @supportflow/api",
+    "db:seed": "npm run db:seed -w @supportflow/api",
+    "test:e2e": "npm run build -w @supportflow/api && npm run test:e2e -w @supportflow/web",
+    "dev:worker": "npm run build -w @supportflow/api && npm run dev:worker -w @supportflow/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^24.0.0",
+    "concurrently": "^9.2.0",
+    "effect": "3.22.1",
+    "eslint": "^9.39.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.5.0",
+    "prettier": "^3.7.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.48.0"
+  },
+  "overrides": {
+    "engine.io-client": {
+      "ws": "^8.23.1"
+    },
+    "effect": "$effect"
+  }
+}

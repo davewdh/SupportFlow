@@ -1,0 +1,5 @@
+package-lock.json
+apps/api/src/generated/
+
+**/playwright-report/
+**/test-results/

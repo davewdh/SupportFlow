@@ -1,0 +1,50 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: cp .env.example .env
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run db:validate
+      - run: npm run db:generate
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - run: docker compose --profile mail up -d --wait
+      - run: npm run db:smoke
+      - run: docker compose exec -T redis redis-cli ping | grep -x PONG
+      - run: npm exec -w @supportflow/web -- playwright install --with-deps chromium
+      - name: Migrate and test against PostgreSQL
+        run: |
+          docker compose exec -T postgres createdb -U supportflow supportflow_test
+          export TEST_DATABASE_URL="$(node --env-file=.env -e 'const url = new URL(process.env.DATABASE_URL); url.pathname = "/supportflow_test"; process.stdout.write(url.href);')"
+          DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
+          export TEST_REDIS_URL="$(node --env-file=.env -e 'process.stdout.write(process.env.REDIS_URL);')"
+          npm test
+          npm run test:e2e
+      - if: always()
+        run: docker compose --profile mail down
+
+  release-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - run: cp .env.example .env
+      - run: sh scripts/release-smoke.sh

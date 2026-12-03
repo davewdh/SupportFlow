@@ -1,0 +1,333 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MANAGER
+  AGENT
+}
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_FOR_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+enum Visibility {
+  INTERNAL
+  PUBLIC
+}
+enum TokenPurpose {
+  VERIFY
+  RESET
+}
+
+model User {
+  id           String @id @default(uuid()) @db.Uuid
+  email        String @unique
+  displayName  String
+  passwordHash String
+  verifiedAt   DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  memberships  OrganizationMember[]
+  sessions     Session[]
+  tokens       AccountToken[]
+}
+
+model Session {
+  id        String @id @default(uuid()) @db.Uuid
+  userId    String @db.Uuid
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+  tokens    RefreshToken[]
+
+  @@index([userId, revokedAt])
+}
+
+model RefreshToken {
+  id         String @id @default(uuid()) @db.Uuid
+  sessionId  String @db.Uuid
+  session    Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  tokenHash  String @unique
+  createdAt  DateTime @default(now())
+  consumedAt DateTime?
+}
+
+model AccountToken {
+  id        String @id @default(uuid()) @db.Uuid
+  userId    String @db.Uuid
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   TokenPurpose
+  tokenHash String @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+}
+
+model Organization {
+  id               String @id @default(uuid()) @db.Uuid
+  name             String
+  timeZone         String @default("UTC")
+  nextTicketNumber Int @default(1)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  members          OrganizationMember[]
+  invitations      Invitation[]
+  tickets          Ticket[]
+  tags             Tag[]
+  auditLogs        AuditLog[]
+  outboxEvents     OutboxEvent[]
+}
+
+model OrganizationMember {
+  id              String @id @default(uuid()) @db.Uuid
+  organizationId  String @db.Uuid
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  userId          String @db.Uuid
+  user            User @relation(fields: [userId], references: [id])
+  role            Role
+  removedAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  assignedTickets Ticket[] @relation("Assignee")
+  resolvedTickets Ticket[] @relation("Resolver")
+  comments        TicketComment[]
+  activities      TicketActivity[]
+  assignments     TicketAssignmentHistory[] @relation("AssignmentActor")
+  previousAssignments TicketAssignmentHistory[] @relation("AssignmentPrevious")
+  nextAssignments TicketAssignmentHistory[] @relation("AssignmentNext")
+  auditLogs       AuditLog[]
+  notifications Notification[]
+  reports Report[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, userId])
+}
+
+model Invitation {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  email          String
+  role           Role
+  tokenHash      String @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, email])
+  @@index([expiresAt])
+}
+
+model Ticket {
+  id                 String @id @default(uuid()) @db.Uuid
+  organizationId     String @db.Uuid
+  organization       Organization @relation(fields: [organizationId], references: [id])
+  number             Int
+  subject            String
+  description        String
+  requesterEmail     String
+  requesterName      String
+  status             TicketStatus @default(OPEN)
+  priority           Priority
+  assigneeMemberId   String? @db.Uuid
+  assignee           OrganizationMember? @relation("Assignee", fields: [organizationId, assigneeMemberId], references: [organizationId, id], onDelete: Restrict)
+  resolvedByMemberId String? @db.Uuid
+  resolvedBy         OrganizationMember? @relation("Resolver", fields: [organizationId, resolvedByMemberId], references: [organizationId, id], onDelete: Restrict)
+  dueAt              DateTime?
+  resolvedAt         DateTime?
+  archivedAt         DateTime?
+  version            Int @default(1)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  tags               TicketTag[]
+  comments           TicketComment[]
+  activities         TicketActivity[]
+  assignmentHistory  TicketAssignmentHistory[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, number])
+  @@index([organizationId, createdAt, id])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, assigneeMemberId, createdAt])
+  @@index([organizationId, dueAt])
+}
+
+model TicketComment {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ticketId       String @db.Uuid
+  ticket         Ticket @relation(fields: [organizationId, ticketId], references: [organizationId, id])
+  authorMemberId String @db.Uuid
+  author         OrganizationMember @relation(fields: [organizationId, authorMemberId], references: [organizationId, id])
+  visibility     Visibility
+  body           String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, ticketId, createdAt, id])
+}
+
+model TicketActivity {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ticketId       String @db.Uuid
+  ticket         Ticket @relation(fields: [organizationId, ticketId], references: [organizationId, id])
+  actorMemberId  String @db.Uuid
+  actor          OrganizationMember @relation(fields: [organizationId, actorMemberId], references: [organizationId, id])
+  type           String
+  details        Json
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, ticketId, createdAt, id])
+}
+
+model TicketAssignmentHistory {
+  id               String @id @default(uuid()) @db.Uuid
+  organizationId   String @db.Uuid
+  ticketId         String @db.Uuid
+  ticket           Ticket @relation(fields: [organizationId, ticketId], references: [organizationId, id])
+  actorMemberId    String @db.Uuid
+  actor            OrganizationMember @relation("AssignmentActor", fields: [organizationId, actorMemberId], references: [organizationId, id])
+  previousMemberId String? @db.Uuid
+  previous         OrganizationMember? @relation("AssignmentPrevious", fields: [organizationId, previousMemberId], references: [organizationId, id], onDelete: Restrict)
+  nextMemberId     String? @db.Uuid
+  next             OrganizationMember? @relation("AssignmentNext", fields: [organizationId, nextMemberId], references: [organizationId, id], onDelete: Restrict)
+  createdAt        DateTime @default(now())
+
+  @@index([organizationId, ticketId, createdAt])
+}
+
+model Tag {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  normalizedName String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  tickets        TicketTag[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, normalizedName])
+}
+
+model TicketTag {
+  organizationId String @db.Uuid
+  ticketId       String @db.Uuid
+  tagId          String @db.Uuid
+  ticket         Ticket @relation(fields: [organizationId, ticketId], references: [organizationId, id], onDelete: Cascade)
+  tag            Tag @relation(fields: [organizationId, tagId], references: [organizationId, id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+
+  @@id([organizationId, ticketId, tagId])
+  @@index([organizationId, tagId])
+}
+
+model AuditLog {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  actorMemberId  String @db.Uuid
+  actor          OrganizationMember @relation(fields: [organizationId, actorMemberId], references: [organizationId, id])
+  action         String
+  resourceId     String
+  changes        Json
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt, id])
+}
+
+enum EventKind {
+  TICKET_CREATED
+  ASSIGNMENT_CHANGED
+  STATUS_CHANGED
+  COMMENT_ADDED
+  DEADLINE_REMINDER
+  TICKET_OVERDUE
+  REPORT_REQUESTED
+}
+
+model OutboxEvent {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  kind           EventKind
+  resourceId     String @db.Uuid
+  dedupeKey      String? @unique
+  context        Json
+  createdAt      DateTime @default(now())
+  processedAt    DateTime?
+  failedAt       DateTime?
+  generation     Int @default(0)
+  emailSentAt    DateTime?
+  notifications  Notification[]
+
+  @@unique([organizationId, id])
+  @@index([processedAt, failedAt, createdAt])
+}
+
+model Notification {
+  id                String @id @default(uuid()) @db.Uuid
+  organizationId    String @db.Uuid
+  recipientMemberId String @db.Uuid
+  recipient         OrganizationMember @relation(fields: [organizationId, recipientMemberId], references: [organizationId, id])
+  eventId           String @db.Uuid
+  event              OutboxEvent @relation(fields: [organizationId, eventId], references: [organizationId, id])
+  createdAt         DateTime @default(now())
+  readAt            DateTime?
+
+  @@unique([recipientMemberId, eventId])
+  @@index([organizationId, recipientMemberId, readAt, createdAt])
+}
+
+enum ReportState {
+  PENDING
+  READY
+  FAILED
+}
+
+model Report {
+  id                String @id @default(uuid()) @db.Uuid
+  organizationId    String @db.Uuid
+  requesterMemberId String @db.Uuid
+  requester         OrganizationMember @relation(fields: [organizationId, requesterMemberId], references: [organizationId, id])
+  status            ReportState @default(PENDING)
+  filters           Json
+  csv               String? @db.Text
+  createdAt         DateTime @default(now())
+  expiresAt         DateTime
+
+  @@index([organizationId, requesterMemberId, createdAt])
+  @@index([expiresAt])
+}
+
+model AuthRateWindow {
+  key       String   @db.Char(64)
+  window   DateTime
+  attempts Int      @default(1)
+  expiresAt DateTime
+
+  @@id([key, window])
+  @@index([expiresAt])
+}

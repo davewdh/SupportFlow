@@ -1,0 +1,69 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+services:
+  - type: web
+    name: supportflow-web
+    runtime: docker
+    region: ohio
+    plan: 0.5c-512mb
+    dockerContext: .
+    dockerfilePath: ./apps/api/Dockerfile
+    autoDeployTrigger: checksPass
+    healthCheckPath: /api/v1/health/ready
+    preDeployCommand: npm run db:migrate
+    envVars:
+      - key: SMTP_URL
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: supportflow-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: supportflow-queue
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PROXY_TRUST_HOPS
+        value: "2"
+
+  - type: worker
+    name: supportflow-worker
+    runtime: docker
+    region: ohio
+    plan: 0.5c-512mb
+    dockerContext: .
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerCommand: node apps/api/dist/worker-main.js
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: SMTP_URL
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: supportflow-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: supportflow-queue
+          property: connectionString
+
+  - type: keyvalue
+    name: supportflow-queue
+    region: ohio
+    plan: 256mb
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+
+databases:
+  - name: supportflow-db
+    region: ohio
+    plan: 0.1c-256mb
+    postgresMajorVersion: "17"
+    databaseName: supportflow
+    ipAllowList: []
